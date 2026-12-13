@@ -1,0 +1,5 @@
+Patient_ID,Length of hospital stay before FI (days),Duration of central venous catheterization (hours),Duration of antibiotic exposure (days),Duration of urinary catheterization (hours),Duration of surgery (hours),Fever,Occurrence of bacterial infection,WBC,Detailed cancer type
+SAMPLE_001,5,0,0,0,0,0,0,5.21,10
+SAMPLE_002,20,100,14,48,4,1,1,12.0,2
+SAMPLE_003,40,200,21,100,6,1,1,18.0,2
+

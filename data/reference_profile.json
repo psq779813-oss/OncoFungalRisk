@@ -1,0 +1,81 @@
+{
+  "model_name": "final_RF_Neural_Network_Bagging_model.joblib",
+  "outcome": "Occurrence of fungal infection",
+  "locked_threshold": 0.20034104,
+  "low_risk_cutoff": 0.15,
+  "bootstrap_replicates_per_base_model": 10,
+  "base_models": [
+    "RF",
+    "HistGradientBoosting",
+    "Neural_Network",
+    "MLP_Shallow"
+  ],
+  "features": [
+    "Length of hospital stay before FI (days)",
+    "Duration of central venous catheterization (hours)",
+    "Duration of antibiotic exposure (days)",
+    "Duration of urinary catheterization (hours)",
+    "Duration of surgery (hours)",
+    "Fever",
+    "Occurrence of bacterial infection",
+    "WBC",
+    "Detailed cancer type"
+  ],
+  "continuous_features": [
+    "Length of hospital stay before FI (days)",
+    "Duration of central venous catheterization (hours)",
+    "Duration of antibiotic exposure (days)",
+    "Duration of urinary catheterization (hours)",
+    "Duration of surgery (hours)",
+    "WBC"
+  ],
+  "binary_features": [
+    "Fever",
+    "Occurrence of bacterial infection"
+  ],
+  "categorical_features": [
+    "Detailed cancer type"
+  ],
+  "defaults": {
+    "Length of hospital stay before FI (days)": 5.0,
+    "Duration of central venous catheterization (hours)": 0.0,
+    "Duration of antibiotic exposure (days)": 0.0,
+    "Duration of urinary catheterization (hours)": 0.0,
+    "Duration of surgery (hours)": 0.0,
+    "Fever": 0,
+    "Occurrence of bacterial infection": 0,
+    "WBC": 5.21,
+    "Detailed cancer type": 10
+  },
+  "input_limits": {
+    "Length of hospital stay before FI (days)": [0.0, 365.0],
+    "Duration of central venous catheterization (hours)": [0.0, 1000.0],
+    "Duration of antibiotic exposure (days)": [0.0, 365.0],
+    "Duration of urinary catheterization (hours)": [0.0, 1000.0],
+    "Duration of surgery (hours)": [0.0, 1000.0],
+    "WBC": [0.0, 1000.0]
+  },
+  "detailed_cancer_type_options": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+  "evaluation_summary": {
+    "ZN-Training": {
+      "role": "grouped 5-fold OOF",
+      "auc": 0.907396,
+      "auprc": 0.440906,
+      "brier": 0.017626
+    },
+    "ZN-Testing": {
+      "role": "internal holdout",
+      "auc": 0.904421,
+      "auprc": 0.420548,
+      "brier": 0.017953
+    },
+    "TY-Validation": {
+      "role": "external validation",
+      "auc": 0.824086,
+      "auprc": 0.170194,
+      "brier": 0.035237,
+      "expected_observed_ratio": 2.505121
+    }
+  }
+}
+
