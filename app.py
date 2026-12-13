@@ -24,7 +24,6 @@ import streamlit as st
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = APP_DIR / "data"
-ASSET_DIR = APP_DIR / "assets"
 MODEL_FILENAME = "final_RF_Neural_Network_Bagging_model.joblib"
 DEFAULT_MODEL_PATH = APP_DIR / MODEL_FILENAME
 LEGACY_MODEL_PATH = APP_DIR / "model" / MODEL_FILENAME
@@ -33,12 +32,11 @@ EXPECTED_MODEL_SHA256 = "f79a3cca21bf957d204e07b684f26a1d18f55cc08d41888b8db3f90
 
 TARGET = "Occurrence of fungal infection"
 TREE_MODELS = {"RF", "HistGradientBoosting"}
-MODEL_METRICS_PATH = DATA_DIR / "three_cohort_performance.csv"
 REFERENCE_PATH = DATA_DIR / "reference_profile.json"
 
 
 st.set_page_config(
-    page_title="OncoFungalRisk: Oncology Fungal Infection Risk Prediction Model",
+    page_title="Oncology Fungal Infection Risk Prediction Model (OncoFungalRisk)",
     page_icon="🫁",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -151,12 +149,6 @@ def load_model_bundle() -> dict:
     return joblib.load(MODEL_CACHE_PATH)
 
 
-@st.cache_data(show_spinner=False)
-def load_metric_table() -> pd.DataFrame:
-    table = pd.read_csv(MODEL_METRICS_PATH)
-    return table[table["Metric_set"] == "Locked training OOF-F1 threshold"].copy()
-
-
 def yes_no_label(value: int | float) -> str:
     return "Yes" if int(value) == 1 else "No"
 
@@ -169,12 +161,12 @@ def risk_level(probability: float, medium_cutoff: float, high_cutoff: float) -> 
     return "Low risk"
 
 
-def risk_presentation(probability: float, medium_cutoff: float, high_cutoff: float) -> tuple[str, str, str]:
+def risk_presentation(probability: float, medium_cutoff: float, high_cutoff: float) -> tuple[str, str]:
     if probability > high_cutoff:
-        return "High Risk", "risk-high", "🔴"
+        return "High Risk", "risk-high"
     if probability >= medium_cutoff:
-        return "Medium Risk", "risk-intermediate", "🟡"
-    return "Low Risk", "risk-low", "🟢"
+        return "Medium Risk", "risk-intermediate"
+    return "Low Risk", "risk-low"
 
 
 def validate_and_prepare_input(input_df: pd.DataFrame, bundle: dict, reference: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -218,29 +210,6 @@ def predict_bundle(input_df: pd.DataFrame) -> pd.DataFrame:
     return output
 
 
-def approximate_local_contributions(patient: pd.DataFrame) -> pd.DataFrame:
-    reference = load_reference()
-    bundle = load_model_bundle()
-    defaults = reference["defaults"]
-    base_probability = float(predict_bundle(patient)["Final_Bagging"].iloc[0])
-    rows = []
-    for feature in bundle["features"]:
-        altered = patient.copy()
-        altered.loc[altered.index[0], feature] = defaults[feature]
-        altered_probability = float(predict_bundle(altered)["Final_Bagging"].iloc[0])
-        rows.append(
-            {
-                "Feature": feature,
-                "Current value": patient.iloc[0][feature],
-                "Reference value": defaults[feature],
-                "Approximate contribution": base_probability - altered_probability,
-            }
-        )
-    table = pd.DataFrame(rows)
-    table["Absolute contribution"] = table["Approximate contribution"].abs()
-    return table.sort_values("Absolute contribution", ascending=False).reset_index(drop=True)
-
-
 def clinical_guidance(
     probability: float,
     medium_cutoff: float,
@@ -249,7 +218,7 @@ def clinical_guidance(
     if probability > high_cutoff:
         return [
             (
-                "High risk: prompt clinical review is recommended",
+                "Immediate management:",
                 [
                     "Conduct fungal culture and consider galactomannan (GM) and 1,3-beta-D-glucan (G test) testing when clinically appropriate.",
                     "Assess immune status, underlying disease, recent antimicrobial exposure, and other modifiable risk factors.",
@@ -258,7 +227,7 @@ def clinical_guidance(
                 ],
             ),
             (
-                "Monitoring and antimicrobial stewardship",
+                "Close monitoring:",
                 [
                     "Monitor infection indicators and organ function closely during hospitalization.",
                     "Review the necessity of central venous and urinary catheters and remove avoidable devices.",
@@ -269,7 +238,7 @@ def clinical_guidance(
     if probability >= medium_cutoff:
         return [
             (
-                "Medium risk: further investigation and enhanced surveillance",
+                "Further investigation:",
                 [
                     "Consider additional fungal-related laboratory tests, including GM or G test when appropriate.",
                     "Assess immune status, underlying diseases, and other host-related risk factors.",
@@ -278,7 +247,7 @@ def clinical_guidance(
                 ],
             ),
             (
-                "Preventive measures",
+                "Preventive measures:",
                 [
                     "Strengthen infection surveillance and document new symptoms, laboratory abnormalities, and invasive procedures.",
                     "Reassess the patient and rerun the prediction if their clinical condition changes.",
@@ -287,45 +256,43 @@ def clinical_guidance(
         ]
     return [
         (
-            "Low risk: routine management and monitoring",
+            "Regular management:",
             [
-                "Continue the current treatment plan and routine infection monitoring.",
-                "Monitor changes in infection-related laboratory indicators and clinical symptoms.",
-                "Use antibacterial drugs rationally, avoid unnecessary catheters, and strengthen basic care.",
-                "If symptoms worsen or new invasive procedures are required, reassess the risk promptly.",
+                "Continue the current treatment plan.",
+                "Monitor changes in infection indicators.",
+                "If symptoms worsen, have a timely follow-up examination.",
             ],
-        )
+        ),
+        (
+            "Prevention suggestions:",
+            [
+                "Use antibacterial drugs rationally.",
+                "Avoid unnecessary use of catheters.",
+                "Strengthen basic care.",
+            ],
+        ),
     ]
-
-
-def pdf_download_or_embed(path: Path, height: int = 720) -> None:
-    if not path.exists():
-        st.info(f"Figure file not found: {path.name}")
-        return
-    data = path.read_bytes()
-    st.download_button(
-        label=f"Download {path.name}",
-        data=data,
-        file_name=path.name,
-        mime="application/pdf",
-        width="stretch",
-    )
-    image_path = path.with_suffix(".png")
-    if image_path.exists():
-        st.image(str(image_path), width="stretch")
-    else:
-        st.info("The image preview is unavailable. Use the button above to download the PDF.")
 
 
 def single_patient_form() -> pd.DataFrame | None:
     reference = load_reference()
     defaults = reference["defaults"]
     limits = reference["input_limits"]
-    st.subheader("Enter the 9 patient variables")
+    cancer_labels = reference["detailed_cancer_type_labels"]
+    st.subheader("Please enter the patient parameters")
     with st.form("single_patient_form"):
         col1, col2, col3 = st.columns(3)
         with col1:
-            st.markdown("#### Hospitalization and invasive exposure")
+            st.markdown("#### Laboratory index")
+            wbc = st.number_input(
+                "White blood cell count (×10⁹/L)",
+                min_value=0.0,
+                max_value=float(limits["WBC"][1]),
+                value=float(defaults["WBC"]),
+                step=0.1,
+            )
+        with col2:
+            st.markdown("#### Patient characteristics")
             hospital_days = st.number_input(
                 "Length of hospital stay before fungal infection (days)",
                 min_value=float(limits["Length of hospital stay before FI (days)"][0]),
@@ -333,6 +300,28 @@ def single_patient_form() -> pd.DataFrame | None:
                 value=float(defaults["Length of hospital stay before FI (days)"]),
                 step=1.0,
             )
+            fever = st.selectbox(
+                "Fever",
+                options=[0, 1],
+                index=int(defaults["Fever"]),
+                format_func=yes_no_label,
+            )
+            bacterial_infection = st.selectbox(
+                "Occurrence of bacterial infection",
+                options=[0, 1],
+                index=int(defaults["Occurrence of bacterial infection"]),
+                format_func=yes_no_label,
+            )
+            cancer_type = st.selectbox(
+                "Detailed cancer type",
+                options=reference["detailed_cancer_type_options"],
+                index=reference["detailed_cancer_type_options"].index(
+                    int(defaults["Detailed cancer type"])
+                ),
+                format_func=lambda value: f"{value}. {cancer_labels[str(value)]}",
+            )
+        with col3:
+            st.markdown("#### Medical intervention")
             central_hours = st.number_input(
                 "Duration of central venous catheterization (hours)",
                 min_value=0.0,
@@ -347,8 +336,6 @@ def single_patient_form() -> pd.DataFrame | None:
                 value=float(defaults["Duration of urinary catheterization (hours)"]),
                 step=1.0,
             )
-        with col2:
-            st.markdown("#### Antimicrobial exposure and laboratory findings")
             antibiotic_days = st.number_input(
                 "Duration of antibiotic exposure (days)",
                 min_value=0.0,
@@ -362,35 +349,6 @@ def single_patient_form() -> pd.DataFrame | None:
                 max_value=float(limits["Duration of surgery (hours)"][1]),
                 value=float(defaults["Duration of surgery (hours)"]),
                 step=0.5,
-            )
-            wbc = st.number_input(
-                "White blood cell count (×10⁹/L)",
-                min_value=0.0,
-                max_value=float(limits["WBC"][1]),
-                value=float(defaults["WBC"]),
-                step=0.1,
-            )
-        with col3:
-            st.markdown("#### Infection status and cancer classification")
-            fever = st.selectbox(
-                "Fever",
-                options=[0, 1],
-                index=int(defaults["Fever"]),
-                format_func=yes_no_label,
-            )
-            bacterial_infection = st.selectbox(
-                "Occurrence of bacterial infection",
-                options=[0, 1],
-                index=int(defaults["Occurrence of bacterial infection"]),
-                format_func=yes_no_label,
-            )
-            cancer_type = st.selectbox(
-                "Detailed cancer type code",
-                options=reference["detailed_cancer_type_options"],
-                index=reference["detailed_cancer_type_options"].index(
-                    int(defaults["Detailed cancer type"])
-                ),
-                help="Use the standard classification code from the modeling dataset (range 1–11).",
             )
             st.markdown("")
             submitted = st.form_submit_button("Predict fungal infection risk", width="stretch")
@@ -427,31 +385,27 @@ def page_single_patient() -> None:
     with st.spinner("Calculating the four base-model probabilities and Bootstrap Bagging probability..."):
         prediction = predict_bundle(patient)
     probability = float(prediction["Final_Bagging"].iloc[0])
-    risk_text, css_class, risk_ball = risk_presentation(probability, medium_cutoff, high_cutoff)
+    risk_text, css_class = risk_presentation(probability, medium_cutoff, high_cutoff)
 
     st.markdown("---")
-    st.markdown("### Prediction result")
-    st.markdown(
-        "<div class='probability-label'>Predicted probability of fungal infection</div>",
+    st.markdown("### Predict the outcome")
+    label_col, bar_col = st.columns([1, 3])
+    label_col.markdown(
+        "<div class='probability-label'>Probability of fungal infection</div>",
         unsafe_allow_html=True,
     )
-    st.progress(float(np.clip(probability, 0.0, 1.0)))
+    bar_col.progress(float(np.clip(probability, 0.0, 1.0)))
     st.markdown(f"<div class='probability-value'>{probability:.1%}</div>", unsafe_allow_html=True)
     st.markdown(
-        f"<div class='risk-banner {css_class}'>{risk_ball} {risk_text}</div>",
+        f"<div class='risk-banner {css_class}'>{risk_text}</div>",
         unsafe_allow_html=True,
-    )
-
-    component_columns = st.columns(len(reference["base_models"]))
-    for column, model_name in zip(component_columns, reference["base_models"]):
-        column.metric(model_name, f"{float(prediction[model_name].iloc[0]):.1%}")
-    st.caption(
-        f"Risk categories: low risk <{medium_cutoff:.0%}; medium risk "
-        f"{medium_cutoff:.0%}–{high_cutoff:.0%}; high risk >{high_cutoff:.0%}."
     )
 
     guidance = clinical_guidance(probability, medium_cutoff, high_cutoff)
-    st.markdown("<div class='guidance-heading'>Clinical recommendations</div>", unsafe_allow_html=True)
+    st.markdown(
+        "<div class='guidance-heading'>Clinical practice recommendations</div>",
+        unsafe_allow_html=True,
+    )
     for heading, items in guidance:
         st.markdown(f"<div class='guidance-risk'>{html.escape(heading)}</div>", unsafe_allow_html=True)
         with st.container():
@@ -462,28 +416,23 @@ def page_single_patient() -> None:
         "interpreted together with clinical findings, microbiology, local guidelines, and specialist judgment."
     )
 
-    with st.expander("View approximate local feature contributions", expanded=True):
-        with st.spinner("Comparing current values with training reference values..."):
-            contributions = approximate_local_contributions(patient)
-        chart_data = contributions.set_index("Feature")["Approximate contribution"]
-        st.bar_chart(chart_data, horizontal=True)
-        display = contributions.copy()
-        display["Approximate contribution"] = display["Approximate contribution"].map(
-            lambda value: f"{value:+.4f}"
-        )
-        display["Absolute contribution"] = display["Absolute contribution"].map(
-            lambda value: f"{value:.4f}"
-        )
-        st.dataframe(
-            display[["Feature", "Current value", "Reference value", "Approximate contribution"]],
-            hide_index=True,
-            width="stretch",
-        )
-        st.caption(
-            "Local contributions are model-agnostic approximations. Each feature is replaced with its "
-            "training reference value to estimate the resulting change in the final Bagging probability. "
-            "A positive value indicates higher risk than the reference; this is not an exact Shapley value."
-        )
+
+def page_instructions() -> None:
+    st.markdown("---")
+    st.subheader("Instructions")
+    st.markdown(
+        """
+        Enter all the parameters of the patient in the form.
+
+        The system will calculate and display the probability and risk level of fungal infection.
+
+        **Parameter specification**
+
+        - **Laboratory index:** The current laboratory test values of the patient.
+        - **Patient characteristics:** The basic situation and disease information of the patient.
+        - **Medical intervention:** The medical measures received by the patient and the use of drugs.
+        """
+    )
 
 
 def page_global_explanation() -> None:
@@ -614,57 +563,33 @@ def page_deployment_notes() -> None:
 def main() -> None:
     inject_style()
     reference = load_reference()
-    st.title("OncoFungalRisk: Oncology Fungal Infection Risk Prediction Model")
+    st.title("Oncology Fungal Infection Risk Prediction Model (OncoFungalRisk)")
     st.markdown(
         "<div class='page-subtitle'>A clinical prediction tool for fungal infection risk in oncology patients</div>",
         unsafe_allow_html=True,
     )
 
-    st.sidebar.header("Model notes")
+    st.sidebar.header("About")
     st.sidebar.markdown(
-        "<div class='about-card'>Enter the 9 clinical variables to obtain four base-model probabilities, "
-        "the final Bagging probability, a risk category, and approximate local feature contributions.</div>",
+        "<div class='about-card'>Input the relevant parameters of the patient, and the system will "
+        "calculate the probability of fungal infection occurrence.</div>",
         unsafe_allow_html=True,
     )
-    st.sidebar.subheader("Risk categories")
+    st.sidebar.subheader("Risk level description")
     st.sidebar.markdown(
         f"""
         - **Low risk:** < {reference['medium_risk_cutoff']:.0%}
-        - **Medium risk:** {reference['medium_risk_cutoff']:.0%} – {reference['high_risk_cutoff']:.0%}
-        - **High risk:** > {reference['high_risk_cutoff']:.0%}
+        - **Concentration risk:** {reference['medium_risk_cutoff']:.0%} - {reference['high_risk_cutoff']:.0%}
+        - **High Risk:** > {reference['high_risk_cutoff']:.0%}
         """
     )
-    st.sidebar.subheader("Validation summary")
-    st.sidebar.markdown(
-        "- ZN-Training OOF AUC: 0.9074\n"
-        "- ZN-Testing AUC: 0.9044\n"
-        "- TY-Validation AUC: 0.8241\n"
-        "- TY external calibration: absolute risk overestimation"
-    )
-    st.sidebar.caption(
-        "Model: GitHub Release asset, downloaded on first use and verified by SHA-256"
-    )
 
-    tabs = st.tabs(
-        [
-            "Single-patient prediction",
-            "Global explanations and validation",
-            "Batch prediction and download",
-            "Deployment and usage notes",
-        ]
-    )
-    with tabs[0]:
-        try:
-            load_model_bundle()
-            page_single_patient()
-        except Exception as exc:
-            st.error(f"Model loading or prediction failed: {exc}")
-    with tabs[1]:
-        page_global_explanation()
-    with tabs[2]:
-        page_batch_prediction()
-    with tabs[3]:
-        page_deployment_notes()
+    try:
+        load_model_bundle()
+        page_single_patient()
+        page_instructions()
+    except Exception as exc:
+        st.error(f"Model loading or prediction failed: {exc}")
 
 
 if __name__ == "__main__":
