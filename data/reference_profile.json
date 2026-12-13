@@ -58,17 +58,17 @@
   },
   "detailed_cancer_type_options": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
   "detailed_cancer_type_labels": {
-    "1": "Lung/chest: lung, bronchus, thymus, mediastinum, pleura",
-    "2": "Digestive tract and hepatobiliary/pancreatic: esophagus, stomach, colorectum, liver, gallbladder, bile duct, pancreas",
+    "1": "Lung and thoracic",
+    "2": "Digestive tract and hepatobiliary-pancreatic",
     "3": "Breast",
-    "4": "Thyroid/endocrine",
-    "5": "Gynecologic: cervix, uterus, ovary, vulva, vagina",
-    "6": "Urinary and male reproductive: kidney, ureter, bladder, prostate, testis",
-    "7": "Head and neck: nasopharynx, oral cavity, pharynx, larynx, tongue, parotid",
-    "8": "Neurological: brain, meninges, spinal cord, central nervous system",
-    "9": "Bone/soft tissue/skin: bone, soft tissue, sarcoma, skin, melanoma",
-    "10": "Hematologic: leukemia, lymphoma, multiple myeloma, myelodysplastic syndrome",
-    "11": "Other: unknown primary/multiple primary tumors"
+    "4": "Thyroid and endocrine",
+    "5": "Gynecologic",
+    "6": "Urologic and male reproductive",
+    "7": "Head and neck",
+    "8": "Nervous system",
+    "9": "Bone, soft tissue and skin",
+    "10": "Hematologic malignancy",
+    "11": "Other"
   },
   "evaluation_summary": {
     "ZN-Training": {
