@@ -36,7 +36,7 @@ REFERENCE_PATH = DATA_DIR / "reference_profile.json"
 
 
 st.set_page_config(
-    page_title="Oncology Fungal Infection Risk Prediction Model (OncoFungalRisk)",
+    page_title="Oncology Fungal Infection Risk Prediction Model",
     page_icon="🫁",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -48,6 +48,9 @@ def inject_style() -> None:
         """
         <style>
         .main .block-container {padding-top: 1.45rem; padding-bottom: 2.2rem;}
+        .main h1 {font-size: clamp(1.45rem, 2.7vw, 2.55rem); white-space: nowrap;
+                  letter-spacing: -0.025em; margin-bottom: 0.45rem;}
+        @media (max-width: 980px) {.main h1 {font-size: 1.35rem;}}
         .page-subtitle {color: #68717d; font-size: 1.0rem; margin-top: -0.55rem; margin-bottom: 1.3rem;}
         .risk-card {padding: 1.05rem 1.2rem; border-radius: 0.9rem; border: 1px solid #e6e6e6;
                     background: #ffffff; box-shadow: 0 1px 8px rgba(0,0,0,0.04);}
@@ -65,9 +68,10 @@ def inject_style() -> None:
                        color: #7a4d00; line-height: 1.55; margin-bottom: 1rem;}
         .guidance-heading {font-size: 1.32rem; font-weight: 700; margin-top: 0.9rem; margin-bottom: 0.7rem;}
         .guidance-risk {font-size: 1.02rem; font-weight: 650; margin-bottom: 0.45rem;}
-        .guidance-content {font-size: 0.97rem; line-height: 1.45;}
-        .guidance-content h4 {font-size: 1rem; margin: 0.6rem 0 0.15rem 0;}
-        .guidance-content ul {margin: 0.08rem 0 0.4rem 1.3rem; padding-left: 0.75rem;}
+        .guidance-content {font-size: 0.96rem; line-height: 1.22;}
+        .guidance-content h4 {font-size: 0.98rem; margin: 0.28rem 0 0.06rem 0;}
+        .guidance-content ul {margin: 0.02rem 0 0.22rem 1.2rem; padding-left: 0.65rem;}
+        .guidance-content li {margin: 0.015rem 0; padding-left: 0.08rem;}
         </style>
         """,
         unsafe_allow_html=True,
@@ -283,16 +287,7 @@ def single_patient_form() -> pd.DataFrame | None:
     with st.form("single_patient_form"):
         col1, col2, col3 = st.columns(3)
         with col1:
-            st.markdown("#### Laboratory index")
-            wbc = st.number_input(
-                "White blood cell count (×10⁹/L)",
-                min_value=0.0,
-                max_value=float(limits["WBC"][1]),
-                value=float(defaults["WBC"]),
-                step=0.1,
-            )
-        with col2:
-            st.markdown("#### Patient characteristics")
+            st.markdown("#### Hospitalization and invasive exposure")
             hospital_days = st.number_input(
                 "Length of hospital stay before fungal infection (days)",
                 min_value=float(limits["Length of hospital stay before FI (days)"][0]),
@@ -300,6 +295,45 @@ def single_patient_form() -> pd.DataFrame | None:
                 value=float(defaults["Length of hospital stay before FI (days)"]),
                 step=1.0,
             )
+            central_hours = st.number_input(
+                "Duration of central venous catheterization (hours)",
+                min_value=0.0,
+                max_value=float(limits["Duration of central venous catheterization (hours)"][1]),
+                value=float(defaults["Duration of central venous catheterization (hours)"]),
+                step=1.0,
+            )
+            urinary_hours = st.number_input(
+                "Duration of urinary catheterization (hours)",
+                min_value=0.0,
+                max_value=float(limits["Duration of urinary catheterization (hours)"][1]),
+                value=float(defaults["Duration of urinary catheterization (hours)"]),
+                step=1.0,
+            )
+        with col2:
+            st.markdown("#### Antimicrobial exposure and laboratory findings")
+            antibiotic_days = st.number_input(
+                "Duration of antibiotic exposure (days)",
+                min_value=0.0,
+                max_value=float(limits["Duration of antibiotic exposure (days)"][1]),
+                value=float(defaults["Duration of antibiotic exposure (days)"]),
+                step=1.0,
+            )
+            surgery_hours = st.number_input(
+                "Duration of surgery (hours)",
+                min_value=0.0,
+                max_value=float(limits["Duration of surgery (hours)"][1]),
+                value=float(defaults["Duration of surgery (hours)"]),
+                step=0.5,
+            )
+            wbc = st.number_input(
+                "White blood cell count (×10⁹/L)",
+                min_value=0.0,
+                max_value=float(limits["WBC"][1]),
+                value=float(defaults["WBC"]),
+                step=0.1,
+            )
+        with col3:
+            st.markdown("#### Infection status and cancer classification")
             fever = st.selectbox(
                 "Fever",
                 options=[0, 1],
@@ -318,37 +352,7 @@ def single_patient_form() -> pd.DataFrame | None:
                 index=reference["detailed_cancer_type_options"].index(
                     int(defaults["Detailed cancer type"])
                 ),
-                format_func=lambda value: f"{value}. {cancer_labels[str(value)]}",
-            )
-        with col3:
-            st.markdown("#### Medical intervention")
-            central_hours = st.number_input(
-                "Duration of central venous catheterization (hours)",
-                min_value=0.0,
-                max_value=float(limits["Duration of central venous catheterization (hours)"][1]),
-                value=float(defaults["Duration of central venous catheterization (hours)"]),
-                step=1.0,
-            )
-            urinary_hours = st.number_input(
-                "Duration of urinary catheterization (hours)",
-                min_value=0.0,
-                max_value=float(limits["Duration of urinary catheterization (hours)"][1]),
-                value=float(defaults["Duration of urinary catheterization (hours)"]),
-                step=1.0,
-            )
-            antibiotic_days = st.number_input(
-                "Duration of antibiotic exposure (days)",
-                min_value=0.0,
-                max_value=float(limits["Duration of antibiotic exposure (days)"][1]),
-                value=float(defaults["Duration of antibiotic exposure (days)"]),
-                step=1.0,
-            )
-            surgery_hours = st.number_input(
-                "Duration of surgery (hours)",
-                min_value=0.0,
-                max_value=float(limits["Duration of surgery (hours)"][1]),
-                value=float(defaults["Duration of surgery (hours)"]),
-                step=0.5,
+                format_func=lambda value: cancer_labels[str(value)],
             )
             st.markdown("")
             submitted = st.form_submit_button("Predict fungal infection risk", width="stretch")
@@ -406,11 +410,13 @@ def page_single_patient() -> None:
         "<div class='guidance-heading'>Clinical practice recommendations</div>",
         unsafe_allow_html=True,
     )
+    guidance_html = ["<div class='guidance-content'>"]
     for heading, items in guidance:
-        st.markdown(f"<div class='guidance-risk'>{html.escape(heading)}</div>", unsafe_allow_html=True)
-        with st.container():
-            for item in items:
-                st.markdown(f"- {item}")
+        guidance_html.append(f"<h4>{html.escape(heading)}</h4><ul>")
+        guidance_html.extend(f"<li>{html.escape(item)}</li>" for item in items)
+        guidance_html.append("</ul>")
+    guidance_html.append("</div>")
+    st.markdown("".join(guidance_html), unsafe_allow_html=True)
     st.caption(
         "Recommendations are adapted from the referenced fungal infection prediction system and must be "
         "interpreted together with clinical findings, microbiology, local guidelines, and specialist judgment."
@@ -563,13 +569,13 @@ def page_deployment_notes() -> None:
 def main() -> None:
     inject_style()
     reference = load_reference()
-    st.title("Oncology Fungal Infection Risk Prediction Model (OncoFungalRisk)")
+    st.title("Oncology Fungal Infection Risk Prediction Model")
     st.markdown(
         "<div class='page-subtitle'>A clinical prediction tool for fungal infection risk in oncology patients</div>",
         unsafe_allow_html=True,
     )
 
-    st.sidebar.header("About")
+    st.sidebar.header("About OncoFungalRisk")
     st.sidebar.markdown(
         "<div class='about-card'>Input the relevant parameters of the patient, and the system will "
         "calculate the probability of fungal infection occurrence.</div>",
