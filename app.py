@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import hashlib
 import html
 import json
@@ -291,7 +290,6 @@ def pdf_download_or_embed(path: Path, height: int = 720) -> None:
         st.info(f"未找到图表文件：{path.name}")
         return
     data = path.read_bytes()
-    b64 = base64.b64encode(data).decode("utf-8")
     st.download_button(
         label=f"下载 {path.name}",
         data=data,
@@ -299,11 +297,7 @@ def pdf_download_or_embed(path: Path, height: int = 720) -> None:
         mime="application/pdf",
         width="stretch",
     )
-    st.markdown(
-        f'<iframe src="data:application/pdf;base64,{b64}" width="100%" '
-        f'height="{height}" type="application/pdf"></iframe>',
-        unsafe_allow_html=True,
-    )
+    st.pdf(data, height=height)
 
 
 def single_patient_form() -> pd.DataFrame | None:
