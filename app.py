@@ -297,7 +297,11 @@ def pdf_download_or_embed(path: Path, height: int = 720) -> None:
         mime="application/pdf",
         width="stretch",
     )
-    st.pdf(data, height=height)
+    image_path = path.with_suffix(".png")
+    if image_path.exists():
+        st.image(str(image_path), width="stretch")
+    else:
+        st.info("图表预览不可用，请使用上方按钮下载PDF。")
 
 
 def single_patient_form() -> pd.DataFrame | None:
