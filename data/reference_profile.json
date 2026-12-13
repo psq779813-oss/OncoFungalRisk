@@ -2,7 +2,8 @@
   "model_name": "final_RF_Neural_Network_Bagging_model.joblib",
   "outcome": "Occurrence of fungal infection",
   "locked_threshold": 0.20034104,
-  "low_risk_cutoff": 0.15,
+  "medium_risk_cutoff": 0.2,
+  "high_risk_cutoff": 0.5,
   "bootstrap_replicates_per_base_model": 10,
   "base_models": [
     "RF",
