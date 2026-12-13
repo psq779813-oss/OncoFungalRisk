@@ -129,22 +129,24 @@ def load_model_bundle() -> dict:
             actual_sha256 = sha256_file(candidate)
             if actual_sha256 != EXPECTED_MODEL_SHA256:
                 raise ValueError(
-                    f"模型SHA-256校验失败：{candidate}。"
-                    f"期望 {EXPECTED_MODEL_SHA256}，实际 {actual_sha256}。"
+                    f"Model SHA-256 validation failed for {candidate}. "
+                    f"Expected {EXPECTED_MODEL_SHA256}; received {actual_sha256}."
                 )
             return joblib.load(candidate)
 
     model_url = secret_or_env("MODEL_URL")
     if not model_url:
         raise FileNotFoundError(
-            "未找到模型文件，且未配置MODEL_URL。请在Streamlit Secrets中设置GitHub Release附件地址。"
+            "No local model was found and MODEL_URL is not configured. "
+            "Set the GitHub Release asset URL in Streamlit Secrets."
         )
     download_release_model(model_url, MODEL_CACHE_PATH)
     actual_sha256 = sha256_file(MODEL_CACHE_PATH)
     if actual_sha256 != EXPECTED_MODEL_SHA256:
         MODEL_CACHE_PATH.unlink(missing_ok=True)
         raise ValueError(
-            f"Release模型SHA-256校验失败。期望 {EXPECTED_MODEL_SHA256}，实际 {actual_sha256}。"
+            f"Downloaded model SHA-256 validation failed. "
+            f"Expected {EXPECTED_MODEL_SHA256}; received {actual_sha256}."
         )
     return joblib.load(MODEL_CACHE_PATH)
 
@@ -156,30 +158,30 @@ def load_metric_table() -> pd.DataFrame:
 
 
 def yes_no_label(value: int | float) -> str:
-    return "是" if int(value) == 1 else "否"
+    return "Yes" if int(value) == 1 else "No"
 
 
-def risk_level(probability: float, threshold: float, low_cutoff: float) -> str:
-    if probability >= threshold:
-        return "高风险"
-    if probability >= low_cutoff:
-        return "中风险"
-    return "低风险"
+def risk_level(probability: float, medium_cutoff: float, high_cutoff: float) -> str:
+    if probability > high_cutoff:
+        return "High risk"
+    if probability >= medium_cutoff:
+        return "Medium risk"
+    return "Low risk"
 
 
-def risk_presentation(probability: float, threshold: float, low_cutoff: float) -> tuple[str, str, str]:
-    if probability >= threshold:
-        return "高度关注", "risk-high", "🔴"
-    if probability >= low_cutoff:
-        return "加强监测", "risk-intermediate", "🟡"
-    return "常规监测", "risk-low", "🟢"
+def risk_presentation(probability: float, medium_cutoff: float, high_cutoff: float) -> tuple[str, str, str]:
+    if probability > high_cutoff:
+        return "High Risk", "risk-high", "🔴"
+    if probability >= medium_cutoff:
+        return "Medium Risk", "risk-intermediate", "🟡"
+    return "Low Risk", "risk-low", "🟢"
 
 
 def validate_and_prepare_input(input_df: pd.DataFrame, bundle: dict, reference: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
     features = list(bundle["features"])
     missing = sorted(set(features) - set(input_df.columns))
     if missing:
-        raise ValueError(f"缺少必需变量：{', '.join(missing)}")
+        raise ValueError(f"Missing required variables: {', '.join(missing)}")
     raw = input_df[features].copy()
     for column in features:
         raw[column] = pd.to_numeric(raw[column], errors="coerce")
@@ -200,16 +202,19 @@ def predict_bundle(input_df: pd.DataFrame) -> pd.DataFrame:
     component_probabilities = {}
     for model_name in bundle["base_models"]:
         if model_name not in bundle["models"]:
-            raise ValueError(f"模型包缺少基础模型：{model_name}")
+            raise ValueError(f"Base model is missing from the bundle: {model_name}")
         model_input = numeric[features] if model_name in TREE_MODELS else raw[features]
         probabilities = [model.predict_proba(model_input)[:, 1] for model in bundle["models"][model_name]]
         component_probabilities[model_name] = np.mean(np.vstack(probabilities), axis=0)
     output = pd.DataFrame(component_probabilities)
     output["Final_Bagging"] = output[list(bundle["base_models"])].mean(axis=1)
-    threshold = float(reference["locked_threshold"])
-    low_cutoff = float(reference["low_risk_cutoff"])
-    output["Risk_Level"] = output["Final_Bagging"].apply(lambda value: risk_level(value, threshold, low_cutoff))
-    output["Risk_Threshold"] = threshold
+    medium_cutoff = float(reference["medium_risk_cutoff"])
+    high_cutoff = float(reference["high_risk_cutoff"])
+    output["Risk_Level"] = output["Final_Bagging"].apply(
+        lambda value: risk_level(value, medium_cutoff, high_cutoff)
+    )
+    output["Medium_Risk_Cutoff"] = medium_cutoff
+    output["High_Risk_Cutoff"] = high_cutoff
     return output
 
 
@@ -225,61 +230,69 @@ def approximate_local_contributions(patient: pd.DataFrame) -> pd.DataFrame:
         altered_probability = float(predict_bundle(altered)["Final_Bagging"].iloc[0])
         rows.append(
             {
-                "变量": feature,
-                "当前值": patient.iloc[0][feature],
-                "参考值": defaults[feature],
-                "近似贡献": base_probability - altered_probability,
+                "Feature": feature,
+                "Current value": patient.iloc[0][feature],
+                "Reference value": defaults[feature],
+                "Approximate contribution": base_probability - altered_probability,
             }
         )
     table = pd.DataFrame(rows)
-    table["绝对贡献"] = table["近似贡献"].abs()
-    return table.sort_values("绝对贡献", ascending=False).reset_index(drop=True)
+    table["Absolute contribution"] = table["Approximate contribution"].abs()
+    return table.sort_values("Absolute contribution", ascending=False).reset_index(drop=True)
 
 
-def clinical_guidance(probability: float, threshold: float, low_cutoff: float) -> list[tuple[str, list[str]]]:
-    if probability >= threshold:
+def clinical_guidance(
+    probability: float,
+    medium_cutoff: float,
+    high_cutoff: float,
+) -> list[tuple[str, list[str]]]:
+    if probability > high_cutoff:
         return [
             (
-                "高风险：建议尽快进行综合临床评估",
+                "High risk: prompt clinical review is recommended",
                 [
-                    "结合体温、白细胞、感染灶症状及影像/微生物检查，评估当前是否存在活动性感染。",
-                    "复核近期抗菌药物暴露、中心静脉导管、导尿管、机械通气及住院时间等可干预因素。",
-                    "如临床怀疑侵袭性真菌感染，及时请感染/血液/重症等相关团队会诊，并依据院内流程完善培养、影像或其他检查。",
-                    "不要仅依据本模型概率启动抗真菌治疗；药物选择、剂量与疗程应由临床团队结合病原学和患者状态决定。",
+                    "Conduct fungal culture and consider galactomannan (GM) and 1,3-beta-D-glucan (G test) testing when clinically appropriate.",
+                    "Assess immune status, underlying disease, recent antimicrobial exposure, and other modifiable risk factors.",
+                    "Consider initiating empirical antifungal therapy after clinical and microbiological review; choice, dose, and duration should follow local guidelines and specialist advice.",
+                    "Arrange timely consultation with infectious disease, hematology, critical care, or other relevant teams when invasive fungal infection is suspected.",
                 ],
             ),
             (
-                "监测重点",
+                "Monitoring and antimicrobial stewardship",
                 [
-                    "住院期间加强体温、感染症状、WBC及器官功能监测。",
-                    "如出现新的发热、呼吸困难、低血压或感染灶变化，应及时复评。",
+                    "Monitor infection indicators and organ function closely during hospitalization.",
+                    "Review the necessity of central venous and urinary catheters and remove avoidable devices.",
+                    "Reassess the antibacterial treatment plan and obtain imaging or microbiological studies when clinically indicated.",
                 ],
             ),
         ]
-    if probability >= low_cutoff:
+    if probability >= medium_cutoff:
         return [
             (
-                "中风险：建议加强监测和风险因素复核",
+                "Medium risk: further investigation and enhanced surveillance",
                 [
-                    "复查体温、WBC及相关感染指标，结合症状判断是否需要进一步微生物或影像检查。",
-                    "评估抗菌药物使用时间、各类导管、手术和住院时长等可修改风险因素。",
-                    "若患者临床状态发生变化，应重新运行模型并进行临床复评。",
+                    "Consider additional fungal-related laboratory tests, including GM or G test when appropriate.",
+                    "Assess immune status, underlying diseases, and other host-related risk factors.",
+                    "Recheck infection indicators regularly and escalate to imaging or culture if symptoms progress.",
+                    "Review the rationality of the current antibacterial regimen and the necessity of indwelling catheters.",
                 ],
             ),
             (
-                "随访",
+                "Preventive measures",
                 [
-                    "维持常规查房与感染监测，记录新的症状、检验异常和侵入性操作。",
+                    "Strengthen infection surveillance and document new symptoms, laboratory abnormalities, and invasive procedures.",
+                    "Reassess the patient and rerun the prediction if their clinical condition changes.",
                 ],
             ),
         ]
     return [
         (
-            "低风险：按常规流程监测",
+            "Low risk: routine management and monitoring",
             [
-                "继续执行常规体温、WBC和感染症状监测。",
-                "保持导管、抗菌药物和院内感染防控管理。",
-                "若出现发热、白细胞异常、感染症状或新增侵入性操作，应重新评估风险。",
+                "Continue the current treatment plan and routine infection monitoring.",
+                "Monitor changes in infection-related laboratory indicators and clinical symptoms.",
+                "Use antibacterial drugs rationally, avoid unnecessary catheters, and strengthen basic care.",
+                "If symptoms worsen or new invasive procedures are required, reassess the risk promptly.",
             ],
         )
     ]
@@ -287,11 +300,11 @@ def clinical_guidance(probability: float, threshold: float, low_cutoff: float) -
 
 def pdf_download_or_embed(path: Path, height: int = 720) -> None:
     if not path.exists():
-        st.info(f"未找到图表文件：{path.name}")
+        st.info(f"Figure file not found: {path.name}")
         return
     data = path.read_bytes()
     st.download_button(
-        label=f"下载 {path.name}",
+        label=f"Download {path.name}",
         data=data,
         file_name=path.name,
         mime="application/pdf",
@@ -301,86 +314,86 @@ def pdf_download_or_embed(path: Path, height: int = 720) -> None:
     if image_path.exists():
         st.image(str(image_path), width="stretch")
     else:
-        st.info("图表预览不可用，请使用上方按钮下载PDF。")
+        st.info("The image preview is unavailable. Use the button above to download the PDF.")
 
 
 def single_patient_form() -> pd.DataFrame | None:
     reference = load_reference()
     defaults = reference["defaults"]
     limits = reference["input_limits"]
-    st.subheader("输入9个患者变量")
+    st.subheader("Enter the 9 patient variables")
     with st.form("single_patient_form"):
         col1, col2, col3 = st.columns(3)
         with col1:
-            st.markdown("#### 住院与侵入性暴露")
+            st.markdown("#### Hospitalization and invasive exposure")
             hospital_days = st.number_input(
-                "真菌感染前住院时间（天）",
+                "Length of hospital stay before fungal infection (days)",
                 min_value=float(limits["Length of hospital stay before FI (days)"][0]),
                 max_value=float(limits["Length of hospital stay before FI (days)"][1]),
                 value=float(defaults["Length of hospital stay before FI (days)"]),
                 step=1.0,
             )
             central_hours = st.number_input(
-                "中心静脉导管留置时长（小时）",
+                "Duration of central venous catheterization (hours)",
                 min_value=0.0,
                 max_value=float(limits["Duration of central venous catheterization (hours)"][1]),
                 value=float(defaults["Duration of central venous catheterization (hours)"]),
                 step=1.0,
             )
             urinary_hours = st.number_input(
-                "导尿管留置时长（小时）",
+                "Duration of urinary catheterization (hours)",
                 min_value=0.0,
                 max_value=float(limits["Duration of urinary catheterization (hours)"][1]),
                 value=float(defaults["Duration of urinary catheterization (hours)"]),
                 step=1.0,
             )
         with col2:
-            st.markdown("#### 抗感染与实验室指标")
+            st.markdown("#### Antimicrobial exposure and laboratory findings")
             antibiotic_days = st.number_input(
-                "抗菌药物暴露时长（天）",
+                "Duration of antibiotic exposure (days)",
                 min_value=0.0,
                 max_value=float(limits["Duration of antibiotic exposure (days)"][1]),
                 value=float(defaults["Duration of antibiotic exposure (days)"]),
                 step=1.0,
             )
             surgery_hours = st.number_input(
-                "手术时长（小时）",
+                "Duration of surgery (hours)",
                 min_value=0.0,
                 max_value=float(limits["Duration of surgery (hours)"][1]),
                 value=float(defaults["Duration of surgery (hours)"]),
                 step=0.5,
             )
             wbc = st.number_input(
-                "WBC（×10⁹/L）",
+                "White blood cell count (×10⁹/L)",
                 min_value=0.0,
                 max_value=float(limits["WBC"][1]),
                 value=float(defaults["WBC"]),
                 step=0.1,
             )
         with col3:
-            st.markdown("#### 感染状态与肿瘤分类")
+            st.markdown("#### Infection status and cancer classification")
             fever = st.selectbox(
-                "发热",
+                "Fever",
                 options=[0, 1],
                 index=int(defaults["Fever"]),
                 format_func=yes_no_label,
             )
             bacterial_infection = st.selectbox(
-                "合并细菌感染",
+                "Occurrence of bacterial infection",
                 options=[0, 1],
                 index=int(defaults["Occurrence of bacterial infection"]),
                 format_func=yes_no_label,
             )
             cancer_type = st.selectbox(
-                "肿瘤细分分类编码",
+                "Detailed cancer type code",
                 options=reference["detailed_cancer_type_options"],
                 index=reference["detailed_cancer_type_options"].index(
                     int(defaults["Detailed cancer type"])
                 ),
-                help="请使用建模数据中的标准分类编码，范围1–11。",
+                help="Use the standard classification code from the modeling dataset (range 1–11).",
             )
             st.markdown("")
-            submitted = st.form_submit_button("预测真菌感染风险", width="stretch")
+            submitted = st.form_submit_button("Predict fungal infection risk", width="stretch")
     if not submitted:
         return None
     return pd.DataFrame(
@@ -403,20 +416,23 @@ def single_patient_form() -> pd.DataFrame | None:
 def page_single_patient() -> None:
     patient = single_patient_form()
     if patient is None:
-        st.info("输入变量后点击“预测真菌感染风险”。模型概率仅用于研究型风险分层，不替代临床诊断。")
+        st.info(
+            "Enter the variables and select “Predict fungal infection risk.” "
+            "Predictions are for research-based risk stratification and do not replace clinical diagnosis."
+        )
         return
     reference = load_reference()
-    threshold = float(reference["locked_threshold"])
-    low_cutoff = float(reference["low_risk_cutoff"])
-    with st.spinner("正在计算四个基础模型与Bootstrap Bagging概率..."):
+    medium_cutoff = float(reference["medium_risk_cutoff"])
+    high_cutoff = float(reference["high_risk_cutoff"])
+    with st.spinner("Calculating the four base-model probabilities and Bootstrap Bagging probability..."):
         prediction = predict_bundle(patient)
     probability = float(prediction["Final_Bagging"].iloc[0])
-    risk_text, css_class, risk_ball = risk_presentation(probability, threshold, low_cutoff)
+    risk_text, css_class, risk_ball = risk_presentation(probability, medium_cutoff, high_cutoff)
 
     st.markdown("---")
-    st.markdown("### 预测结果")
+    st.markdown("### Prediction result")
     st.markdown(
-        "<div class='probability-label'>真菌感染预测概率（Occurrence of fungal infection）</div>",
+        "<div class='probability-label'>Predicted probability of fungal infection</div>",
         unsafe_allow_html=True,
     )
     st.progress(float(np.clip(probability, 0.0, 1.0)))
@@ -430,45 +446,62 @@ def page_single_patient() -> None:
     for column, model_name in zip(component_columns, reference["base_models"]):
         column.metric(model_name, f"{float(prediction[model_name].iloc[0]):.1%}")
     st.caption(
-        f"固定阈值：高风险≥{threshold:.2%}；中风险{low_cutoff:.1%}–{threshold:.2%}；低风险<{low_cutoff:.1%}。"
+        f"Risk categories: low risk <{medium_cutoff:.0%}; medium risk "
+        f"{medium_cutoff:.0%}–{high_cutoff:.0%}; high risk >{high_cutoff:.0%}."
     )
 
-    guidance = clinical_guidance(probability, threshold, low_cutoff)
-    st.markdown("<div class='guidance-heading'>临床提示</div>", unsafe_allow_html=True)
+    guidance = clinical_guidance(probability, medium_cutoff, high_cutoff)
+    st.markdown("<div class='guidance-heading'>Clinical recommendations</div>", unsafe_allow_html=True)
     for heading, items in guidance:
         st.markdown(f"<div class='guidance-risk'>{html.escape(heading)}</div>", unsafe_allow_html=True)
         with st.container():
             for item in items:
                 st.markdown(f"- {item}")
+    st.caption(
+        "Recommendations are adapted from the referenced fungal infection prediction system and must be "
+        "interpreted together with clinical findings, microbiology, local guidelines, and specialist judgment."
+    )
 
-    with st.expander("查看本患者的近似局部变量贡献", expanded=True):
-        with st.spinner("正在比较当前值与训练参考值..."):
+    with st.expander("View approximate local feature contributions", expanded=True):
+        with st.spinner("Comparing current values with training reference values..."):
             contributions = approximate_local_contributions(patient)
-        chart_data = contributions.set_index("变量")["近似贡献"]
+        chart_data = contributions.set_index("Feature")["Approximate contribution"]
         st.bar_chart(chart_data, horizontal=True)
         display = contributions.copy()
-        display["近似贡献"] = display["近似贡献"].map(lambda value: f"{value:+.4f}")
-        display["绝对贡献"] = display["绝对贡献"].map(lambda value: f"{value:.4f}")
-        st.dataframe(display[["变量", "当前值", "参考值", "近似贡献"]], hide_index=True, width="stretch")
+        display["Approximate contribution"] = display["Approximate contribution"].map(
+            lambda value: f"{value:+.4f}"
+        )
+        display["Absolute contribution"] = display["Absolute contribution"].map(
+            lambda value: f"{value:.4f}"
+        )
+        st.dataframe(
+            display[["Feature", "Current value", "Reference value", "Approximate contribution"]],
+            hide_index=True,
+            width="stretch",
+        )
         st.caption(
-            "局部贡献为模型无关近似：将某一变量替换为训练参考值后，观察最终Bagging概率的变化。"
-            "正贡献表示当前值相对参考值提高风险；它不是严格的Shapley值。"
+            "Local contributions are model-agnostic approximations. Each feature is replaced with its "
+            "training reference value to estimate the resulting change in the final Bagging probability. "
+            "A positive value indicates higher risk than the reference; this is not an exact Shapley value."
         )
 
 
 def page_global_explanation() -> None:
-    st.subheader("全局解释与模型验证")
-    st.caption("图表均来自最终四模型Bagging模型的训练、内部验证和外部验证结果。")
+    st.subheader("Global explanations and model validation")
+    st.caption(
+        "Figures summarize training, internal validation, and external validation results "
+        "for the final four-model Bagging ensemble."
+    )
     options = {
-        "最终9变量SHAP全局重要性": ASSET_DIR / "global/Final_9_SHAP_Global_Importance.pdf",
-        "三数据集ROC比较": ASSET_DIR / "validation/Three_Cohort_ROC_Comparison.pdf",
-        "三数据集校准比较": ASSET_DIR / "validation/Three_Cohort_Calibration_Comparison.pdf",
-        "锁定阈值下关键指标比较": ASSET_DIR / "validation/Three_Cohort_Key_Metric_Bars.pdf",
+        "Final 9-variable global SHAP importance": ASSET_DIR / "global/Final_9_SHAP_Global_Importance.pdf",
+        "ROC comparison across three cohorts": ASSET_DIR / "validation/Three_Cohort_ROC_Comparison.pdf",
+        "Calibration comparison across three cohorts": ASSET_DIR / "validation/Three_Cohort_Calibration_Comparison.pdf",
+        "Key metrics at the locked validation threshold": ASSET_DIR / "validation/Three_Cohort_Key_Metric_Bars.pdf",
     }
-    selected = st.selectbox("选择解释图", list(options))
+    selected = st.selectbox("Select an explanation figure", list(options))
     pdf_download_or_embed(options[selected], height=760)
 
-    st.markdown("### 锁定阈值下的三队列评价")
+    st.markdown("### Three-cohort performance at the locked validation threshold")
     metrics = load_metric_table()
     columns = [
         "Cohort",
@@ -487,83 +520,93 @@ def page_global_explanation() -> None:
     available = [column for column in columns if column in metrics.columns]
     st.dataframe(metrics[available], hide_index=True, width="stretch")
     st.download_button(
-        "下载三队列完整指标CSV",
+        "Download complete three-cohort metrics (CSV)",
         data=metrics.to_csv(index=False, encoding="utf-8-sig"),
         file_name="three_cohort_performance_locked_threshold.csv",
         mime="text/csv",
         width="stretch",
     )
     st.warning(
-        "TY-Validation外部AUC为0.824，但预测事件数约为实际事件数的2.51倍。"
-        "说明该模型在TY人群中的排序能力尚可，但绝对风险概率存在高估，不能直接把预测概率作为未校准的真实风险。"
+        "The TY-Validation external AUC is 0.824, but the expected number of events is approximately "
+        "2.51 times the observed number. Discrimination is preserved, whereas absolute probabilities "
+        "are overestimated. The uncalibrated probability should not be interpreted as the true risk in TY patients."
+    )
+    st.caption(
+        "The locked validation threshold shown here is separate from the web risk categories "
+        "(<20%, 20%–50%, >50%)."
     )
 
 
 def page_batch_prediction() -> None:
-    st.subheader("批量预测与下载")
+    st.subheader("Batch prediction and download")
     template_path = DATA_DIR / "sample_batch_template.csv"
     st.download_button(
-        "下载批量预测模板CSV",
+        "Download batch prediction template (CSV)",
         data=template_path.read_bytes(),
         file_name="fungal_infection_batch_template.csv",
         mime="text/csv",
         width="stretch",
     )
-    uploaded = st.file_uploader("上传包含9个变量列的CSV文件", type=["csv"])
+    uploaded = st.file_uploader("Upload a CSV containing the 9 required variable columns", type=["csv"])
     if uploaded is None:
-        st.info("上传后将输出四个基础模型概率、最终Bagging概率和风险分层。")
+        st.info(
+            "After upload, the app reports the four base-model probabilities, "
+            "final Bagging probability, and risk category."
+        )
         return
     try:
         input_df = pd.read_csv(uploaded)
-        with st.spinner(f"正在预测 {len(input_df)} 条记录..."):
+        with st.spinner(f"Predicting {len(input_df)} records..."):
             predictions = predict_bundle(input_df)
         result = pd.concat([input_df.reset_index(drop=True), predictions.reset_index(drop=True)], axis=1)
         st.dataframe(result, hide_index=True, width="stretch")
         st.download_button(
-            "下载批量预测结果CSV",
+            "Download batch prediction results (CSV)",
             data=result.to_csv(index=False, encoding="utf-8-sig"),
             file_name="fungal_infection_batch_prediction_results.csv",
             mime="text/csv",
             width="stretch",
         )
     except Exception as exc:
-        st.error(f"批量预测失败：{exc}")
+        st.error(f"Batch prediction failed: {exc}")
 
 
 def page_deployment_notes() -> None:
-    st.subheader("部署与使用说明")
+    st.subheader("Deployment and usage notes")
     st.markdown(
         """
-        **模型与阈值**
+        **Model and risk categories**
 
-        - 模型：`final_RF_Neural_Network_Bagging_model.joblib`
-        - 基础模型：RF、HistGradientBoosting、Neural Network、MLP Shallow
-        - 每个基础模型10个分组Bootstrap拟合，共40个概率模型
-        - 固定分类阈值：0.20034104，来自ZN-Training分组5折OOF
+        - Model: `final_RF_Neural_Network_Bagging_model.joblib`
+        - Base models: RF, HistGradientBoosting, Neural Network, and MLP Shallow
+        - Each base model contains 10 grouped-bootstrap fits, for 40 probability models in total
+        - Web risk categories: low `<20%`, medium `20%–50%`, high `>50%`
+        - Validation metrics use the locked training OOF-F1 threshold of `0.20034104`
 
-        **本地运行**
+        **Local execution**
 
         ```bash
-        cd "0.需上传"
         python -m pip install -r requirements.txt
         streamlit run app.py
         ```
 
-        **模型大小**
+        **Model storage**
 
-        原始模型约825 MB，压缩后的joblib约201 MB。模型不进入Git仓库，而是作为GitHub Release
-        附件上传。应用首次启动时从 `MODEL_URL` 下载到临时缓存并执行SHA-256校验。
+        The compressed model is approximately 201 MB and is stored as a GitHub Release asset.
+        The application downloads it to a temporary cache on first use and verifies its SHA-256 hash.
 
-        **研究用途声明**
+        **Research-use statement**
 
-        本应用是研究型临床决策支持原型，不能替代医生判断、病原学检查、影像检查和正式感染科会诊。
-        不应仅依据模型概率启动或调整抗真菌治疗。
+        This application is a research decision-support prototype. It does not replace physician judgment,
+        microbiology, imaging, or formal infectious-disease consultation. Antifungal treatment decisions
+        must follow clinical assessment and local protocols.
         """
     )
     st.markdown(
-        "<div class='warning-card'><b>外部校准警示：</b>"
-        "TY-Validation的期望/观察事件比为2.505，模型在该外部人群中高估绝对风险。"
-        "若面向TY人群使用，应先使用独立数据完成概率重校准和前瞻性验证。</div>",
+        "<div class='warning-card'><b>External calibration warning:</b> "
+        "The expected-to-observed event ratio in TY-Validation is 2.505, indicating overestimation "
+        "of absolute risk. External recalibration and prospective validation are required before use in "
+        "the TY population.</div>",
         unsafe_allow_html=True,
     )
 
@@ -577,36 +620,45 @@ def main() -> None:
         unsafe_allow_html=True,
     )
 
-    st.sidebar.header("模型说明")
+    st.sidebar.header("Model notes")
     st.sidebar.markdown(
-        "<div class='about-card'>输入9个临床变量后，系统输出四个基础模型概率、"
-        "最终Bagging概率、风险分层和近似局部变量贡献。</div>",
+        "<div class='about-card'>Enter the 9 clinical variables to obtain four base-model probabilities, "
+        "the final Bagging probability, a risk category, and approximate local feature contributions.</div>",
         unsafe_allow_html=True,
     )
-    st.sidebar.subheader("风险分层")
+    st.sidebar.subheader("Risk categories")
     st.sidebar.markdown(
         f"""
-        - **低风险：** < {reference['low_risk_cutoff']:.1%}
-        - **中风险：** {reference['low_risk_cutoff']:.1%} – {reference['locked_threshold']:.2%}
-        - **高风险：** ≥ {reference['locked_threshold']:.2%}
+        - **Low risk:** < {reference['medium_risk_cutoff']:.0%}
+        - **Medium risk:** {reference['medium_risk_cutoff']:.0%} – {reference['high_risk_cutoff']:.0%}
+        - **High risk:** > {reference['high_risk_cutoff']:.0%}
         """
     )
-    st.sidebar.subheader("验证摘要")
+    st.sidebar.subheader("Validation summary")
     st.sidebar.markdown(
-        "- ZN-Training OOF AUC：0.9074\n"
-        "- ZN-Testing AUC：0.9044\n"
-        "- TY-Validation AUC：0.8241\n"
-        "- TY外部校准：绝对风险高估"
+        "- ZN-Training OOF AUC: 0.9074\n"
+        "- ZN-Testing AUC: 0.9044\n"
+        "- TY-Validation AUC: 0.8241\n"
+        "- TY external calibration: absolute risk overestimation"
     )
-    st.sidebar.caption("模型：GitHub Release附件，首次启动自动下载并校验SHA-256")
+    st.sidebar.caption(
+        "Model: GitHub Release asset, downloaded on first use and verified by SHA-256"
+    )
 
-    tabs = st.tabs(["单例风险预测", "全局解释与验证", "批量预测与下载", "部署与使用说明"])
+    tabs = st.tabs(
+        [
+            "Single-patient prediction",
+            "Global explanations and validation",
+            "Batch prediction and download",
+            "Deployment and usage notes",
+        ]
+    )
     with tabs[0]:
         try:
             load_model_bundle()
             page_single_patient()
         except Exception as exc:
-            st.error(f"模型加载或预测失败：{exc}")
+            st.error(f"Model loading or prediction failed: {exc}")
     with tabs[1]:
         page_global_explanation()
     with tabs[2]:
