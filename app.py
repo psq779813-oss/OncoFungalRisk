@@ -68,10 +68,13 @@ def inject_style() -> None:
                        color: #7a4d00; line-height: 1.55; margin-bottom: 1rem;}
         .guidance-heading {font-size: 1.32rem; font-weight: 700; margin-top: 0.9rem; margin-bottom: 0.7rem;}
         .guidance-risk {font-size: 1.02rem; font-weight: 650; margin-bottom: 0.45rem;}
-        .guidance-content {font-size: 0.96rem; line-height: 1.22;}
-        .guidance-content h4 {font-size: 0.98rem; margin: 0.28rem 0 0.06rem 0;}
-        .guidance-content ul {margin: 0.02rem 0 0.22rem 1.2rem; padding-left: 0.65rem;}
-        .guidance-content li {margin: 0.015rem 0; padding-left: 0.08rem;}
+        .guidance-content, .instructions-content {font-size: 0.98rem; line-height: 1.5;}
+        .guidance-content h4, .instructions-content h4 {font-size: 1rem; line-height: 1.5;
+                  margin: 0.35rem 0 0.12rem 0;}
+        .guidance-content ul, .instructions-content ul {margin: 0.18rem 0 0.35rem 1.2rem;
+                  padding-left: 0.65rem;}
+        .guidance-content li, .instructions-content li {margin: 0.05rem 0; padding-left: 0.08rem;}
+        .instructions-content p {margin: 0.25rem 0; line-height: 1.5;}
         </style>
         """,
         unsafe_allow_html=True,
@@ -417,27 +420,23 @@ def page_single_patient() -> None:
         guidance_html.append("</ul>")
     guidance_html.append("</div>")
     st.markdown("".join(guidance_html), unsafe_allow_html=True)
-    st.caption(
-        "Recommendations are adapted from the referenced fungal infection prediction system and must be "
-        "interpreted together with clinical findings, microbiology, local guidelines, and specialist judgment."
-    )
-
-
 def page_instructions() -> None:
     st.markdown("---")
     st.subheader("Instructions")
     st.markdown(
         """
-        Enter all the parameters of the patient in the form.
-
-        The system will calculate and display the probability and risk level of fungal infection.
-
-        **Parameter specification**
-
-        - **Laboratory index:** The current laboratory test values of the patient.
-        - **Patient characteristics:** The basic situation and disease information of the patient.
-        - **Medical intervention:** The medical measures received by the patient and the use of drugs.
-        """
+        <div class='instructions-content'>
+        <p>Enter all the parameters of the patient in the form.</p>
+        <p>The system will calculate and display the probability and risk level of fungal infection.</p>
+        <h4>Parameter specification</h4>
+        <ul>
+        <li><strong>Laboratory index:</strong> The current laboratory test values of the patient.</li>
+        <li><strong>Patient characteristics:</strong> The basic situation and disease information of the patient.</li>
+        <li><strong>Medical intervention:</strong> The medical measures received by the patient and the use of drugs.</li>
+        </ul>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
 
