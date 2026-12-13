@@ -48,9 +48,9 @@ def inject_style() -> None:
         """
         <style>
         .main .block-container {padding-top: 1.45rem; padding-bottom: 2.2rem;}
-        .main h1 {font-size: clamp(1.45rem, 2.7vw, 2.55rem); white-space: nowrap;
-                  letter-spacing: -0.025em; margin-bottom: 0.45rem;}
-        @media (max-width: 980px) {.main h1 {font-size: 1.35rem;}}
+        div[data-testid="stHeading"] h1 {font-size: clamp(1.25rem, 2.1vw, 1.85rem) !important;
+                  white-space: nowrap !important; letter-spacing: -0.03em; margin-bottom: 0.45rem;}
+        @media (max-width: 900px) {div[data-testid="stHeading"] h1 {font-size: 1.18rem !important;}}
         .page-subtitle {color: #68717d; font-size: 1.0rem; margin-top: -0.55rem; margin-bottom: 1.3rem;}
         .risk-card {padding: 1.05rem 1.2rem; border-radius: 0.9rem; border: 1px solid #e6e6e6;
                     background: #ffffff; box-shadow: 0 1px 8px rgba(0,0,0,0.04);}
